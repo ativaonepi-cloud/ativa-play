@@ -339,22 +339,22 @@ async function wdDurations(items) {
   const names = [...byName.keys()];
   for (let i = 0; i < names.length; i += 50) {
     try {
-      const j = await fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&prop=imageinfo&iiprop=size&titles=' + encodeURIComponent(names.slice(i, i + 50).join('|'))).then(r => r.json());
+      const j = await fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&prop=imageinfo&iiprop=size|url&titles=' + encodeURIComponent(names.slice(i, i + 50).join('|'))).then(r => r.json());
       const norm = {}; (j.query.normalized || []).forEach(n => norm[n.to] = n.from);
-      Object.values(j.query.pages || {}).forEach(p => { const x = byName.get(norm[p.title] || p.title); if (x && p.imageinfo) x.dur = Math.round(p.imageinfo[0].duration || 0); });
+      Object.values(j.query.pages || {}).forEach(p => { const x = byName.get(norm[p.title] || p.title); if (x && p.imageinfo) { x.dur = Math.round(p.imageinfo[0].duration || 0); x.u = p.imageinfo[0].url; } });
     } catch (e) {}
   }
   return items.filter(x => x.dur === undefined ? false : (x.k === 'Q11424' || x.k === 'Q506240') ? x.dur >= 40 * 60 : x.dur >= 60);
 }
 function wdLoad() {
-  const c = ls.get('wd3', null); if (c && Date.now() - c.t < 3 * 86400e3) { wd = c.d; return Promise.resolve(wd); }
+  const c = ls.get('wd4', null); if (c && Date.now() - c.t < 3 * 86400e3) { wd = c.d; return Promise.resolve(wd); }
   if (wdLoading) return wdLoading;
   wdLoading = fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(WD_Q), { headers: { Accept: 'application/sparql-results+json' } })
     .then(r => r.json()).then(j => {
       wd = j.results.bindings.map(b => ({ q: b.f.value.split('/').pop(), t: b.t && b.t.value, y: b.y && b.y.value, v: b.v.value.replace(/^http:/, 'https:'), g: b.g && b.g.value ? b.g.value.split('|') : [], br: b.br && b.br.value === '1', k: b.k.value.split('/').pop() }))
         .filter(x => x.t && /\.(webm|ogv|mp4|mpg|mpeg)$/i.test(x.v) && !x.g.some(g => /porn|erót|erot|sexploit/i.test(g)));
       return wdDurations(wd);
-    }).then(list => { wd = list; ls.set('wd3', { t: Date.now(), d: wd }); return wd; }).catch(() => (wd = c ? c.d : []));
+    }).then(list => { wd = list; ls.set('wd4', { t: Date.now(), d: wd }); return wd; }).catch(() => (wd = c ? c.d : []));
   return wdLoading;
 }
 const fileName = v => decodeURIComponent(v.split('FilePath/')[1] || '');
@@ -408,6 +408,19 @@ function renderCatalog(series) {
     }
     el.innerHTML = rows.filter(r => r[1].length).map(([t, xs]) => `<h2>${esc(t)} <span class="mt">${xs.length}</span></h2><div class="row">${xs.slice(0, 80).map(wdPoster).join('')}</div>`).join('') || '<p class="note">Acervo da Wikimedia indisponível no momento.</p>';
   });
+}
+
+/* Escolhe a melhor versão do vídeo no Commons (720p/480p VP9; MP4 para TVs sem VP9; original por último) */
+async function playWd(x, tt) {
+  const title = x.t + (x.y ? ' (' + x.y + ')' : ''), tracks = [['pt', 'Português', tt('pt')], ['pt-br', 'Português (BR)', tt('pt-br')], ['en', 'Inglês', tt('en')]];
+  let srcs = [x.u || x.v];
+  try {
+    const j = await fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&prop=videoinfo&viprop=url|derivatives&titles=' + encodeURIComponent('File:' + fileName(x.v))).then(r => r.json());
+    const vi = Object.values(j.query.pages)[0].videoinfo[0], ds = (vi.derivatives || []).map(d => d.src);
+    const vp9 = !!vid.canPlayType('video/webm; codecs="vp9"'), pick = re => ds.filter(d => re.test(d));
+    srcs = [...(vp9 ? [...pick(/\.720p\.vp9\.webm$/), ...pick(/\.480p\.vp9\.webm$/)] : []), ...pick(/\.mpeg4\.mov$|\.mp4$/), vi.url];
+  } catch (e) {}
+  playFile(srcs, title, 'Wikimedia Commons — licença livre', tracks);
 }
 
 /* ---------- Plataformas ---------- */
@@ -478,7 +491,7 @@ $('#main').addEventListener('click', e => {
   else if (e.target.closest('[data-pl]')) { const l = e.target.closest('[data-pl]'); playFrame('https://www.youtube.com/embed/videoseries?list=' + encodeURIComponent(l.dataset.pl) + '&autoplay=1&cc_load_policy=1&cc_lang_pref=pt&hl=pt-BR', l.dataset.t, 'Canal oficial — últimos lançamentos em sequência'); }
   else if (y) playFrame('https://www.youtube.com/embed/' + encodeURIComponent(y.dataset.yv) + '?autoplay=1&cc_lang_pref=pt&hl=pt-BR', y.dataset.t, 'Ao vivo — canal oficial no YouTube');
   else if (w) { const x = wd.find(i => i.q === w.dataset.wd); const n = fileName(x.v), tt = l => `https://commons.wikimedia.org/w/api.php?action=timedtext&title=${encodeURIComponent('File:' + n)}&lang=${l}&trackformat=vtt&origin=*`;
-    playFile(x.v, x.t + (x.y ? ' (' + x.y + ')' : ''), 'Wikimedia Commons — licença livre', [['pt', 'Português', tt('pt')], ['pt-br', 'Português (BR)', tt('pt-br')], ['en', 'Inglês', tt('en')]]); }
+    playWd(x, tt); }
   else if (o) { const x = own()[+o.dataset.own]; playFile(x.video, x.titulo, 'Acervo Ativa Play', x.legenda_pt ? [['pt', 'Português', x.legenda_pt]] : []); }
 });
 let qt; $('#q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { query = e.target.value.trim().toLowerCase(); if (!['tv', 'filmes', 'series'].includes(view)) go('tv', true); else VIEWS[view](); }, view === 'tv' ? 120 : 600); });
@@ -486,7 +499,7 @@ let qt; $('#q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeo
 /* ---------- Player com modo 24h ---------- */
 const vid = $('#vid'), ifr = $('#ifr'), P = $('#player');
 let hls = null, urlIdx = 0, playing = null, lastT = 0, stuck = 0, retry = null, wake = null;
-function stopMedia() { clearTimeout(retry); if (hls) { hls.destroy(); hls = null; } vid.querySelectorAll('track').forEach(t => t.remove()); vid.removeAttribute('crossorigin'); vid.removeAttribute('src'); vid.load(); ifr.src = 'about:blank'; ifr.hidden = true; vid.hidden = false; }
+function stopMedia() { vid.onerror = null; clearTimeout(retry); if (hls) { hls.destroy(); hls = null; } vid.querySelectorAll('track').forEach(t => t.remove()); vid.removeAttribute('crossorigin'); vid.removeAttribute('src'); vid.load(); ifr.src = 'about:blank'; ifr.hidden = true; vid.hidden = false; }
 function openP() { P.classList.add('open'); P.setAttribute('aria-hidden', 'false'); showOv(); try { navigator.wakeLock && navigator.wakeLock.request('screen').then(w => wake = w).catch(() => {}); } catch (e) {} }
 function closeP() { stopMedia(); playing = null; P.classList.remove('open'); P.setAttribute('aria-hidden', 'true'); try { wake && wake.release(); } catch (e) {} wake = null; go(view, true); const el = cur >= 0 && list[cur] && document.querySelector(`[data-ch="${CSS.escape(list[cur].id)}"]`); (el || document.querySelector('main .f') || document.body).focus(); }
 let ovT; function showOv() { $('#ov').classList.remove('hide'); clearTimeout(ovT); ovT = setTimeout(() => { if (!P.contains(document.activeElement) || document.activeElement === document.body) $('#ov').classList.add('hide'); }, 4000); }
@@ -526,7 +539,10 @@ function tryUrl() {
 function playFile(src, title, note, tracks) {
   stopMedia(); playing = null; chanBtns(false); vid.setAttribute('crossorigin', 'anonymous');
   tracks.forEach(([l, label, url], i) => { const t = document.createElement('track'); t.kind = 'subtitles'; t.srclang = l; t.label = label; t.src = url; if (!i) t.default = true; vid.appendChild(t); });
-  if (/\.m3u8/.test(src) && window.Hls && Hls.isSupported()) { hls = new Hls(); hls.loadSource(src); hls.attachMedia(vid); } else vid.src = src;
+  const srcs = Array.isArray(src) ? src : [src]; let si = 0;
+  const load = () => { const s = srcs[si]; if (/\.m3u8/.test(s) && window.Hls && Hls.isSupported()) { hls = new Hls(); hls.loadSource(s); hls.attachMedia(vid); } else vid.src = s; vid.play().catch(() => {}); };
+  vid.onerror = () => { if (!playing && si < srcs.length - 1) { si++; load(); } else if (!playing) st('Não foi possível reproduzir este arquivo neste aparelho.'); };
+  load();
   $('#pnm').textContent = title; st(note); openP(); vid.play().catch(() => {}); $('#pclose').focus();
 }
 function playFrame(src, title, note) {
@@ -534,7 +550,7 @@ function playFrame(src, title, note) {
   $('#pnm').textContent = title; st(note); openP(); $('#pclose').focus();
 }
 vid.addEventListener('playing', () => { if (playing) { delete offline[playing.id]; ls.set('off', offline); st('Ao vivo'); } });
-vid.addEventListener('error', () => { if (playing && !hls) { urlIdx++; tryUrl(); } else if (!playing && P.classList.contains('open')) st('Não foi possível reproduzir este arquivo neste aparelho.'); });
+vid.addEventListener('error', () => { if (playing && !hls) { urlIdx++; tryUrl(); }  });
 setInterval(() => {
   if (!playing || playing.yt || playing.tw || vid.paused && vid.readyState > 2) return;
   if (vid.currentTime === lastT && vid.readyState < 3) { if (++stuck >= 4) { stuck = 0; st('Reconectando…'); tryUrl(); } } else stuck = 0;
@@ -580,7 +596,7 @@ async function update(manual) {
     const fresh = buildChannels(m3u, parseCSV(csv)); if (fresh.length < 20) throw 0;
     const old = new Set(channels.map(c => c.id)), added = fresh.filter(c => !old.has(c.id)).length;
     channels = fresh; rebuildAll(); ls.set('ch', channels); ls.set('upd', Date.now());
-    if (manual) { recent = { t: 0, items: [] }; ls.set('wd3', null); wd = null; wdLoading = null; wdLoad(); ytLive(true); }
+    if (manual) { recent = { t: 0, items: [] }; ls.set('wd4', null); wd = null; wdLoading = null; wdLoad(); ytLive(true); }
     if (!P.classList.contains('open')) go(view, true);
     if (manual || added) toast(`Lista atualizada: ${fresh.filter(playable).length} canais${added ? `, ${added} novos` : ''}`);
   } catch (e) { if (manual) toast('Não foi possível atualizar agora. Usando a última lista salva.'); }
