@@ -322,7 +322,9 @@ function renderSports() {
 /* ---------- Filmes e séries: Wikidata + Wikimedia Commons e Internet Archive (domínio público / licença livre) ---------- */
 const WD_Q = `SELECT ?f (SAMPLE(?t0) AS ?t) (MIN(?yy) AS ?y) (SAMPLE(?v0) AS ?v) (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?g) (MAX(?b) AS ?br) (SAMPLE(?ty) AS ?k) WHERE {
  VALUES ?ty {wd:Q11424 wd:Q202866 wd:Q24862 wd:Q506240 wd:Q5398426 wd:Q1261214}
- ?f wdt:P31 ?ty; wdt:P10 ?v0.
+ ?f wdt:P31 ?ty; p:P10 ?st. ?st ps:P10 ?v0.
+ FILTER NOT EXISTS { ?st pq:P3831 ?role }
+ FILTER EXISTS { { ?f wdt:P6216 wd:Q19652 } UNION { ?f wdt:P275 ?lic } UNION { ?f wdt:P577 ?od FILTER(YEAR(?od) < 1960) } }
  OPTIONAL{?f wdt:P577 ?d BIND(YEAR(?d) AS ?yy)}
  OPTIONAL{?f wdt:P136 ?gen. ?gen rdfs:label ?gl FILTER(lang(?gl)="pt")}
  OPTIONAL{?f rdfs:label ?tp FILTER(lang(?tp)="pt")}
@@ -332,13 +334,13 @@ const WD_Q = `SELECT ?f (SAMPLE(?t0) AS ?t) (MIN(?yy) AS ?y) (SAMPLE(?v0) AS ?v)
 } GROUP BY ?f`;
 let wd = null, wdLoading = null;
 function wdLoad() {
-  const c = ls.get('wd', null); if (c && Date.now() - c.t < 3 * 86400e3) { wd = c.d; return Promise.resolve(wd); }
+  const c = ls.get('wd2', null); if (c && Date.now() - c.t < 3 * 86400e3) { wd = c.d; return Promise.resolve(wd); }
   if (wdLoading) return wdLoading;
   wdLoading = fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(WD_Q), { headers: { Accept: 'application/sparql-results+json' } })
     .then(r => r.json()).then(j => {
       wd = j.results.bindings.map(b => ({ q: b.f.value.split('/').pop(), t: b.t && b.t.value, y: b.y && b.y.value, v: b.v.value.replace(/^http:/, 'https:'), g: b.g && b.g.value ? b.g.value.split('|') : [], br: b.br && b.br.value === '1', k: b.k.value.split('/').pop() }))
         .filter(x => x.t && /\.(webm|ogv|mp4|mpg|mpeg)$/i.test(x.v));
-      ls.set('wd', { t: Date.now(), d: wd }); return wd;
+      ls.set('wd2', { t: Date.now(), d: wd }); return wd;
     }).catch(() => (wd = c ? c.d : []));
   return wdLoading;
 }
@@ -565,7 +567,7 @@ async function update(manual) {
     const fresh = buildChannels(m3u, parseCSV(csv)); if (fresh.length < 20) throw 0;
     const old = new Set(channels.map(c => c.id)), added = fresh.filter(c => !old.has(c.id)).length;
     channels = fresh; rebuildAll(); ls.set('ch', channels); ls.set('upd', Date.now());
-    if (manual) { recent = { t: 0, items: [] }; ls.set('wd', null); wd = null; wdLoading = null; wdLoad(); ytLive(true); }
+    if (manual) { recent = { t: 0, items: [] }; ls.set('wd2', null); wd = null; wdLoading = null; wdLoad(); ytLive(true); }
     if (!P.classList.contains('open')) go(view, true);
     if (manual || added) toast(`Lista atualizada: ${fresh.filter(playable).length} canais${added ? `, ${added} novos` : ''}`);
   } catch (e) { if (manual) toast('Não foi possível atualizar agora. Usando a última lista salva.'); }
@@ -576,7 +578,7 @@ $('#m24').onclick = () => { ls.set('auto', !ls.get('auto', false)); m24(); toast
 m24();
 
 /* ---------- Início ---------- */
-addEventListener('hashchange', () => { const v = location.hash.slice(1); if (v !== view && VIEWS[v]) go(v); });
+addEventListener('hashchange', () => { const v = location.hash.slice(1); if (v !== view && VIEWS[v]) { if (P.classList.contains('open')) closeP(); go(v); } });
 go(location.hash.slice(1) || 'tv');
 if (Date.now() - ls.get('upd', 0) > 12 * 3600e3) setTimeout(() => update(false), 1500);
 setInterval(() => update(false), 12 * 3600e3);
