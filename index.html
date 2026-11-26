@@ -357,7 +357,7 @@ function wdLoad() {
     }).then(list => { wd = list; ls.set('wd3', { t: Date.now(), d: wd }); return wd; }).catch(() => (wd = c ? c.d : []));
   return wdLoading;
 }
-const fileName = v => decodeURIComponent(v.split('/FilePath/')[1] || '');
+const fileName = v => decodeURIComponent(v.split('FilePath/')[1] || '');
 const wdPoster = x => `<button class="poster f" data-wd="${esc(x.q)}"><img loading="lazy" alt="" src="${esc(x.v)}?width=320"><span>${esc(x.t)}${x.y ? ' (' + esc(x.y) + ')' : ''}${x.dur ? ' · ' + Math.round(x.dur / 60) + ' min' : ''}</span></button>`;
 const IA_BASE = ' AND mediatype:(movies) AND -collection:(stream_only)';
 const SUBJ = s => `collection:(feature_films OR moviesandfilms) AND subject:(${s})`;
